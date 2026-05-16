@@ -192,7 +192,15 @@ const Game = {
 
                     if (destroyed) {
                         this.score += enemy.score;
+                        this.comboCount = (this.comboCount || 0) + 1;
+                        if (this.comboCount > 1) {
+                            UI.showCombo(this.comboCount);
+                        }
                         UI.showNotification(`+${enemy.score} 分`);
+                        UI.shakeScreen(5);
+                        setTimeout(() => { this.comboCount = 0; }, 2000);
+                    } else {
+                        UI.shakeScreen(2);
                     }
                     break;
                 }
@@ -203,6 +211,7 @@ const Game = {
             if (bullet.checkCollision(this.player)) {
                 const destroyed = this.player.takeDamage(bullet.damage);
                 bullet.active = false;
+                UI.shakeScreen(8);
 
                 if (destroyed) {
                     this.lives--;
@@ -217,17 +226,26 @@ const Game = {
     },
 
     useBomb() {
+        // Screen flash effect
+        UI.shakeScreen(15);
+
         // Destroy all active enemies
         for (const enemy of this.enemies) {
             if (enemy.active) {
                 enemy.active = false;
                 this.score += enemy.score;
-                Particles.addExplosion(enemy.x, enemy.y, 'large');
+                Particles.addTankDestruction(enemy.x, enemy.y);
             }
         }
 
         // Clear enemy bullets
         this.bullets = this.bullets.filter(b => b.owner === 'player');
+
+        // Flash effect
+        this.ctx.save();
+        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        this.ctx.fillRect(0, 0, Utils.CANVAS_WIDTH, Utils.CANVAS_HEIGHT);
+        this.ctx.restore();
 
         Utils.playSound('explosion');
         UI.showNotification('炸弹！全屏清除！');
@@ -307,18 +325,26 @@ const Game = {
     },
 
     render() {
+        const ctx = this.ctx;
+
+        // Apply screen shake
+        ctx.save();
+        if (UI.screenShake > 0) {
+            ctx.translate(UI.screenShakeX, UI.screenShakeY);
+        }
+
         // Clear canvas
-        this.ctx.fillStyle = '#1a1a2e';
-        this.ctx.fillRect(0, 0, Utils.CANVAS_WIDTH, Utils.CANVAS_HEIGHT);
+        ctx.fillStyle = '#1a1a2e';
+        ctx.fillRect(-10, -10, Utils.CANVAS_WIDTH + 20, Utils.CANVAS_HEIGHT + 20);
 
         switch(this.state) {
             case 'menu':
-                UI.renderMenu(this.ctx);
+                UI.renderMenu(ctx);
                 break;
 
             case 'transition':
                 const levelData = Levels.getCurrentLevel();
-                UI.renderLevelTransition(this.ctx, levelData, this.currentLevel);
+                UI.renderLevelTransition(ctx, levelData, this.currentLevel);
                 break;
 
             case 'playing':
@@ -327,19 +353,21 @@ const Game = {
 
             case 'paused':
                 this.renderGame();
-                UI.renderPauseScreen(this.ctx);
+                UI.renderPauseScreen(ctx);
                 break;
 
             case 'gameover':
                 this.renderGame();
-                UI.renderGameOver(this.ctx, this.score);
+                UI.renderGameOver(ctx, this.score);
                 break;
 
             case 'victory':
                 this.renderGame();
-                UI.renderVictory(this.ctx, this.score);
+                UI.renderVictory(ctx, this.score);
                 break;
         }
+
+        ctx.restore();
     },
 
     renderGame() {
@@ -374,7 +402,7 @@ const Game = {
 
         // Render HUD
         const activeEnemies = this.enemies.filter(e => e.active).length + this.enemySpawnQueue.length;
-        UI.renderHUD(this.ctx, this.player, this.currentLevel, activeEnemies, this.score);
+        UI.renderHUD(this.ctx, this.player, this.currentLevel, activeEnemies, this.score, this.lives);
 
         // Render minimap
         UI.renderMinimap(this.ctx, this.player, this.enemies, GameMap);
@@ -391,23 +419,88 @@ const Game = {
     renderCrosshair() {
         const x = this.mouse.x;
         const y = this.mouse.y;
-        const size = 10;
+        const time = Date.now() / 1000;
+        const pulse = Math.sin(time * 4) * 2;
+        const size = 12 + pulse;
 
+        this.ctx.save();
+
+        // Outer glow
+        this.ctx.globalAlpha = 0.3;
+        this.ctx.strokeStyle = '#FF5722';
+        this.ctx.lineWidth = 6;
+        this.ctx.beginPath();
+        this.ctx.arc(x, y, size + 8, 0, Math.PI * 2);
+        this.ctx.stroke();
+
+        // Main circle
+        this.ctx.globalAlpha = 0.8;
         this.ctx.strokeStyle = '#FF5722';
         this.ctx.lineWidth = 2;
-
-        // Cross
         this.ctx.beginPath();
-        this.ctx.moveTo(x - size, y);
-        this.ctx.lineTo(x + size, y);
-        this.ctx.moveTo(x, y - size);
-        this.ctx.lineTo(x, y + size);
+        this.ctx.arc(x, y, size, 0, Math.PI * 2);
         this.ctx.stroke();
 
-        // Circle
+        // Inner circle
+        this.ctx.globalAlpha = 0.5;
+        this.ctx.strokeStyle = '#FFAB91';
+        this.ctx.lineWidth = 1;
         this.ctx.beginPath();
-        this.ctx.arc(x, y, size + 5, 0, Math.PI * 2);
+        this.ctx.arc(x, y, size * 0.5, 0, Math.PI * 2);
         this.ctx.stroke();
+
+        // Cross lines
+        this.ctx.globalAlpha = 0.9;
+        this.ctx.strokeStyle = '#FF5722';
+        this.ctx.lineWidth = 2;
+        const gap = 6;
+        const lineLen = 10;
+
+        // Top
+        this.ctx.beginPath();
+        this.ctx.moveTo(x, y - size - lineLen);
+        this.ctx.lineTo(x, y - gap);
+        this.ctx.stroke();
+
+        // Bottom
+        this.ctx.beginPath();
+        this.ctx.moveTo(x, y + gap);
+        this.ctx.lineTo(x, y + size + lineLen);
+        this.ctx.stroke();
+
+        // Left
+        this.ctx.beginPath();
+        this.ctx.moveTo(x - size - lineLen, y);
+        this.ctx.lineTo(x - gap, y);
+        this.ctx.stroke();
+
+        // Right
+        this.ctx.beginPath();
+        this.ctx.moveTo(x + gap, y);
+        this.ctx.lineTo(x + size + lineLen, y);
+        this.ctx.stroke();
+
+        // Center dot
+        this.ctx.globalAlpha = 1;
+        this.ctx.fillStyle = '#FF5722';
+        this.ctx.beginPath();
+        this.ctx.arc(x, y, 2, 0, Math.PI * 2);
+        this.ctx.fill();
+
+        // Tick marks
+        this.ctx.strokeStyle = '#FFAB91';
+        this.ctx.lineWidth = 1;
+        for (let i = 0; i < 4; i++) {
+            const angle = (i / 4) * Math.PI * 2;
+            const innerR = size - 4;
+            const outerR = size - 1;
+            this.ctx.beginPath();
+            this.ctx.moveTo(x + Math.cos(angle) * innerR, y + Math.sin(angle) * innerR);
+            this.ctx.lineTo(x + Math.cos(angle) * outerR, y + Math.sin(angle) * outerR);
+            this.ctx.stroke();
+        }
+
+        this.ctx.restore();
     },
 
     // Input handlers

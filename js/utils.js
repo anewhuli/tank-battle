@@ -1,7 +1,7 @@
 const Utils = {
     // Canvas dimensions
-    CANVAS_WIDTH: 800,
-    CANVAS_HEIGHT: 600,
+    CANVAS_WIDTH: 864,
+    CANVAS_HEIGHT: 640,
     TILE_SIZE: 32,
 
     // Colors
